@@ -2279,7 +2279,9 @@ fn download_for(
         }) => owner.name.clone(),
         _ => "Player".into(),
     };
-    log(format!("{name} preparing Minecraft: downloading {v} from Mojang"));
+    log(format!(
+        "{name} preparing Minecraft: downloading {v} from Mojang"
+    ));
     let os = match sources::Os::current() {
         sources::Os::Linux => "linux",
         sources::Os::MacOs => "osx",
