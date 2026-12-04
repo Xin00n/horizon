@@ -2001,8 +2001,8 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
                 }));
             } else if accounts.accounts.is_empty() {
                 println!(
-                    "No Microsoft account signed in. Play needs one that owns Minecraft: Java \
-                     Edition: horizon-launcher account sign-in"
+                    "No Microsoft account signed in. Play works without one; sign in for online \
+                     servers too: horizon-launcher account sign-in"
                 );
             } else {
                 for a in &accounts.accounts {
@@ -2018,13 +2018,6 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
                         _ => String::new(),
                     };
                     println!("{mark} {}  {}  {}{why}", a.name, a.uuid, status.label());
-                }
-                if !accounts.has_owner(account::store()) {
-                    println!(
-                        "{} {}",
-                        account::NoOwner::default(),
-                        tr(backend::SIGN_IN_HINT)
-                    );
                 }
             }
         }
