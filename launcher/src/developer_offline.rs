@@ -182,7 +182,12 @@ mod tests {
             )
             .unwrap();
             let mut child = Command::new(std::env::current_exe().unwrap());
-            child.args(["--exact", "developer_offline::tests::play_needs_no_sign_in_for_any_lineage", "--nocapture"])
+            child
+                .args([
+                    "--exact",
+                    "developer_offline::tests::play_needs_no_sign_in_for_any_lineage",
+                    "--nocapture",
+                ])
                 .env("OFFLINE_GATE_TEST_TAG", tag)
                 .env("HORIZON_LAUNCHER_HOME", root.path())
                 .env("HORIZON_HOME", root.path().join("game"))
