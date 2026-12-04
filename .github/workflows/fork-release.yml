@@ -23,8 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # 22.04, like the upstream build: a binary linked against a newer glibc refuses to
+          # start on older distributions (the upstream launcher.yml picks it for the same reason).
           - name: linux
-            os: ubuntu-latest
+            os: ubuntu-22.04
             binary: horizon-launcher
             asset: horizon-launcher-linux-x86_64
             rustflags: ''
