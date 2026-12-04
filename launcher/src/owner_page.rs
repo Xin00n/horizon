@@ -1,7 +1,7 @@
-//! The owner gate in the window (`horizon_launcher::account::launch`): the screen that asks for a
-//! Microsoft account that owns Minecraft: Java Edition. It covers the launcher once for players
-//! without one (those who played offline before the gate), and again whenever Play is refused.
-//! The sign-in runs on it, code and all.
+//! The Microsoft sign-in sheet: the screen that asks for an account (see
+//! docs/microsoft-account.md). Playing does not need one (docs/forking.md), so it opens only when
+//! the player asks for it: Settings, Home's Sign in, or the screenshot preview. The sign-in runs
+//! on it, code and all.
 use super::*;
 
 impl Launcher {
@@ -23,7 +23,7 @@ impl Launcher {
         }
     }
 
-    /// Closes it; it comes back with the next refused Play.
+    /// Closes it; the player opens it again from Settings or Home's Sign in.
     fn close_owner_screen(&mut self) {
         self.cancel_sign_in();
         self.owner_screen_open = false;

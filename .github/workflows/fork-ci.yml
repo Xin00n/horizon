@@ -54,3 +54,5 @@ jobs:
           export HORIZON_LAUNCHER_DESKTOP="$scratch/desktop"
           export HORIZON_LAUNCHER_NO_SELF_UPDATE=1 HORIZON_NO_AUDIO=1
           cargo test --locked --lib --bins
+          # Playing with no account at all, from the outside: the CLI and the MCP server.
+          cargo test --locked --test no_sign_in
