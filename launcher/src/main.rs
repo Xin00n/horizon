@@ -482,10 +482,10 @@ struct Launcher {
     sign_in_state: Option<SignInState>,
     /// What to say when the keychain doesn't keep sign-ins ([`account::no_keychain`]).
     keychain: Option<String>,
-    /// Whether an account here owns the game, by the keychain's last answers (the owner gate);
-    /// none until the keychain has been read.
+    /// Whether an account here owns the game, by the keychain's last answers; which the window
+    /// shows, and what decides whether the sign-in row is offered. None until it has been read.
     owner: Option<bool>,
-    /// Play was refused (or Home's Sign in pressed): the owner gate's screen is open.
+    /// The sign-in sheet is open (Settings, Home's Sign in, or the screenshot preview).
     owner_screen_open: bool,
     /// The game is waiting for its session (a token renewal), or a Java instance for its files
     /// and Java (`start_java`), before it starts.

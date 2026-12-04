@@ -1971,7 +1971,7 @@ fn should_refill_own_store(own: &Path, resources: &Path) -> bool {
 
 /// Horizon's own download (an owner's) may have stopped before the extras (such as fonts, sounds,
 /// or languages), and the copies of `complete_assets` read them from its store: asked again, once per
-/// run, through the same owner gate as any download from Mojang (`download_for_owner`), which keeps
+/// run, through the same download from Mojang as any other (`download_for_owner`), which keeps
 /// the files already whole. Called where a download is expected (`reuse_prepared_everywhere`), never
 /// on Play.
 fn refill_own_store(tag: &str) {
@@ -2137,7 +2137,7 @@ fn download_for_owner(
     log: &dyn Fn(String),
 ) -> Result<(), String> {
     let mut accounts = account::Accounts::load();
-    // Any account that owns the game may download it (`launch`), not only the one that plays.
+    // Read for the name on the log line only: no account is needed to download it.
     let pass = account::launch(
         &account::Endpoints::live(),
         account::client_id().as_deref(),
@@ -2166,7 +2166,7 @@ pub fn download_version_for_owner(
     Ok(dir)
 }
 
-/// The command that starts a Java instance's Minecraft, for an account that owns the game: its
+/// The command that starts a Java instance's Minecraft: its
 /// version downloaded from Mojang the first time (then it starts offline too), the Java it needs
 /// (the instance's own, else one found here, else Mojang's, downloaded), and the game in the
 /// instance's folder. The caller wraps it (`launch::wrap`) and never logs it: it holds the token.
@@ -2422,8 +2422,7 @@ fn incomplete_or_not_found(
 /// Where the preparation takes Minecraft's files from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MinecraftFrom {
-    /// The player's own install (any launcher's); Mojang only when none has the version and an
-    /// account that owns the game is signed in.
+    /// The player's own install (any launcher's); Mojang only when none has the version.
     Install,
     /// Mojang, with no account needed ("Download and prepare").
     Mojang,
@@ -3367,9 +3366,8 @@ pub fn play_step(step: &str) {
     eprintln!("Horizon: Play: {step}…");
 }
 
-/// The client's command, once the owner gate lets it start and its resources are prepared. Past
-/// the gate, a sign-in that can't be renewed (no network, expired) still lets the game start,
-/// offline.
+/// The client's command, once its resources are prepared. A sign-in that can't be renewed (no
+/// network, expired) still lets the game start, offline.
 pub fn client(tag: &str) -> Result<Command, String> {
     client_as(tag, None)
 }
@@ -4633,8 +4631,7 @@ pub struct Settings {
     /// The player has been through the first-run welcome (theme, accent, effects).
     #[serde(default)]
     pub welcomed: bool,
-    /// The player without an account that owns the game has read, once, why the launcher needs
-    /// one now (the owner gate's screen).
+    /// The player has read, once, why the launcher offers a sign-in (the sign-in sheet).
     #[serde(default)]
     pub owner_notice_seen: bool,
     /// Seconds a partner banner (the sidebar's card or the Servers page's banner) has been on
