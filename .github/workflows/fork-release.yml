@@ -55,7 +55,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: launcher
-          shared-key: fork-release-${{ matrix.name }}
+          # The runner image in the key: a cache built on ubuntu-latest (24.04) restores objects
+          # that need its glibc (__isoc23_strtol) into a 22.04 job, which then fails to link.
+          shared-key: fork-release-${{ matrix.os }}
       - name: Build
         working-directory: launcher
         run: cargo build --release --locked
