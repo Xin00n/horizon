@@ -1,0 +1,93 @@
+name: fork release
+# Builds the launcher for Linux x64 and Windows x64 on GitHub's own runners and attaches the
+# binaries to a Release. A fork has no blacksmith/self-hosted runners, so the upstream launcher.yml
+# (which asks for them, signs, notarizes and publishes to the release line) cannot run here.
+#
+# `gh workflow run "fork release" --ref offline-launcher -f tag=offline-2026-12-04`
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (created if it does not exist)
+        type: string
+        required: true
+        default: offline-latest
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-latest
+            binary: horizon-launcher
+            asset: horizon-launcher-linux-x86_64
+            rustflags: ''
+          - name: windows
+            os: windows-latest
+            binary: horizon-launcher.exe
+            asset: horizon-launcher-windows-x86_64.exe
+            # The C runtime linked in: without it the launcher asks for VCRUNTIME140.dll.
+            rustflags: -C target-feature=+crt-static
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust and the headers GPUI links against
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
+            sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev \
+              libfontconfig-dev libvulkan-dev libasound2-dev libudev-dev
+          fi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher
+          shared-key: fork-release-${{ matrix.name }}
+      - name: Build
+        working-directory: launcher
+        run: cargo build --release --locked
+      - name: Stage the binary
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "launcher/target/release/${{ matrix.binary }}" "dist/${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "$TAG" \
+              --notes "Horizon launcher built from this fork's \`offline-launcher\` branch: Play, prepare and Java instances work without a Microsoft sign-in."
+          gh release upload "$TAG" dist/* --clobber
