@@ -3709,9 +3709,11 @@ fn launcher_asset_running_from(appimage: bool) -> Option<&'static str> {
     }
 }
 
-/// Development builds and `HORIZON_LAUNCHER_NO_SELF_UPDATE` never replace themselves.
+/// This fork never replaces itself: it reads `horizon-rust/horizon`'s release list, and the newest
+/// launcher there restores the Microsoft sign-in gate this fork removes, so an update would undo
+/// the whole point. Always false; `HORIZON_LAUNCHER_NO_SELF_UPDATE` is then moot.
 pub fn self_update_allowed() -> bool {
-    !cfg!(debug_assertions) && std::env::var_os("HORIZON_LAUNCHER_NO_SELF_UPDATE").is_none()
+    false
 }
 
 /// The version in `horizon-launcher --version`'s output (`horizon-launcher 0.1.5`).
