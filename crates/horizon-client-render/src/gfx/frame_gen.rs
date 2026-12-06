@@ -292,8 +292,9 @@ impl FrameGen {
         // 4x: the frames between the first made one and the real one, taken from the
         // thread's spare frames and given back with the pair.
         let pair = pair.map(|(real, generated)| {
-            let extras: Vec<wgpu::Texture> =
-                (1..made).filter_map(|_| presenter.free.recv().ok()).collect();
+            let extras: Vec<wgpu::Texture> = (1..made)
+                .filter_map(|_| presenter.free.recv().ok())
+                .collect();
             (real, generated, extras)
         });
         if pair.is_none() {
