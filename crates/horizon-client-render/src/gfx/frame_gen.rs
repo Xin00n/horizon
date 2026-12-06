@@ -289,17 +289,18 @@ impl FrameGen {
         // A closed channel: the thread died.
         let made = self.made_per_real;
         let pair = presenter.free.recv().ok().zip(presenter.free.recv().ok());
+        // 4x: the frames between the first made one and the real one, taken from the
+        // thread's spare frames and given back with the pair.
+        let pair = pair.map(|(real, generated)| {
+            let extras: Vec<wgpu::Texture> =
+                (1..made).filter_map(|_| presenter.free.recv().ok()).collect();
+            (real, generated, extras)
+        });
         if pair.is_none() {
             self.stop();
             self.paused = true;
         }
-        pair.map(|(real, generated)| {
-            // 4x: the frames between the first made one and the real one, taken from the
-            // thread's spare frames and given back with the pair.
-            let extras: Vec<wgpu::Texture> =
-                (1..made).filter_map(|_| presenter.free.recv().ok()).collect();
-            (real, generated, extras)
-        })
+        pair
     }
 
     /// The world's target at the screen's size this frame, where `Post::finish` draws, in
