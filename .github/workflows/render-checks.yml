@@ -1,0 +1,42 @@
+name: render checks
+# Builds and tests the render crate on GitHub's runners: a fork has no local toolchain and the
+# upstream ci.yml asks for runners it lacks.
+on:
+  push:
+    paths:
+      - 'crates/horizon-client-render/**'
+      - 'crates/horizon-client/src/game/interface/**'
+      - '.github/workflows/render-checks.yml'
+  pull_request:
+    paths:
+      - 'crates/horizon-client-render/**'
+      - '.github/workflows/render-checks.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: render-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    name: render (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust and the headers the renderer links against
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup component add rustfmt clippy
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev \
+            libfontconfig-dev libvulkan-dev libasound2-dev libudev-dev
+      - name: Format the touched crates
+        run: cargo fmt -p horizon-client-render -p horizon-client --check
+      - name: Clippy the render crate
+        run: cargo clippy -p horizon-client-render --all-targets --locked -- -D warnings
+      - name: Tests of the render crate
+        run: cargo test -p horizon-client-render --lib --locked
+      - name: The game crate still builds
+        run: cargo check -p horizon-client --locked
