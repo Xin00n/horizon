@@ -271,7 +271,7 @@ impl FrameGen {
                 self.offscreen_extra.pop();
             }
             for extra in &mut self.offscreen_extra {
-                if stale(extra) {
+                if extra.size() != real.size() {
                     *extra = frame(device, config);
                 }
             }
@@ -389,7 +389,7 @@ impl FrameGen {
         extras: &[wgpu::Texture],
         camera: &Camera,
         peak: Option<f32>,
-        /// Where along the two real frames this made frame sits (0.5 for 2x).
+        // Where along the two real frames this made frame sits (0.5 for 2x).
         step: f32,
     ) -> u32 {
         let gpu = self.gpu.as_mut().expect("world() ran this frame");

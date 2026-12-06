@@ -173,13 +173,14 @@ impl Run {
             &mut encoder,
             &self.post,
             made,
+            &[],
             &self.camera,
             Some(PEAK),
             0.5,
         );
         queue.submit([encoder.finish()]);
         self.camera.reproject = Some(Mat4::IDENTITY);
-        made
+        made > 0
     }
 }
 
