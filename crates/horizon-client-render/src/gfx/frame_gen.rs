@@ -287,11 +287,8 @@ impl FrameGen {
             Presenter::start(device, queue, surface.clone(), window.clone(), config)
         });
         // A closed channel: the thread died.
-        let pair = if presenter.failed() {
-            None
-        } else {
-            presenter.free.recv().ok().zip(presenter.free.recv().ok())
-        };
+        let made = self.made_per_real;
+        let pair = presenter.free.recv().ok().zip(presenter.free.recv().ok());
         if pair.is_none() {
             self.stop();
             self.paused = true;
@@ -299,9 +296,8 @@ impl FrameGen {
         pair.map(|(real, generated)| {
             // 4x: the frames between the first made one and the real one, taken from the
             // thread's spare frames and given back with the pair.
-            let extras: Vec<wgpu::Texture> = (1..self.made_per_real)
-                .filter_map(|_| presenter.free.recv().ok())
-                .collect();
+            let extras: Vec<wgpu::Texture> =
+                (1..made).filter_map(|_| presenter.free.recv().ok()).collect();
             (real, generated, extras)
         })
     }
