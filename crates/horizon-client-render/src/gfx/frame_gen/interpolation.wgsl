@@ -47,7 +47,11 @@ struct Params {
     tan_half_fov: f32,
     // A mip level's size, for the pyramid passes.
     level_size: vec2<i32>,
-    _pad: vec2<u32>,
+    // How far between the previous real frame (0) and this one (1) the made frame sits:
+    // 0.5 for the one between them, 0.25, 0.5 and 0.75 for the three of 4x. AMD's passes
+    // assume the halfway point; this is the only departure the extra made frames make.
+    step: f32,
+    _pad: u32,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -435,7 +439,7 @@ fn game_motion_vector_field_pass(@builtin(global_invocation_id) gid: vec3<u32>) 
     let uv = (vec2<f32>(p) + 0.5) / size;
     let depth = textureLoad(dilated_depth, p, 0).x;
     let mv = textureLoad(dilated_mv, p, 0).xy;
-    let half_mv = mv * 0.5;
+    let half_mv = mv * params.step;
     let interpolated_uv = uv + half_mv;
     let high_primary = priority_from_view_depth(device_to_view_depth(depth));
     let previous = textureSampleLevel(previous_color, linear_clamp, uv + mv, 0.0).rgb;
@@ -562,7 +566,7 @@ fn optical_flow_vector_field_pass(@builtin(global_invocation_id) gid: vec3<u32>)
     }
     // computeOpticalFlowFieldMvs
     let uv = (vec2<f32>(p) + 0.5) / vec2<f32>(params.optical_flow_size);
-    let half_mv = v * 0.5;
+    let half_mv = v * params.step;
     let previous = textureSampleLevel(previous_color, linear_clamp, uv + v, 0.0).rgb;
     let current = textureSampleLevel(current_color, linear_clamp, uv, 0.0).rgb;
     let previous_luma = 0.001 + raw_rgb_to_luminance(previous);
@@ -696,9 +700,9 @@ fn interpolate_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
     disocclusion_factor.x *= f32(!game.pos_outside);
     disocclusion_factor.y *= f32(!game.neg_outside);
     in_painting = saturate(max(in_painting, f32(length(disocclusion_factor) <= EPSILON)));
-    var t = 0.5;
-    t += 0.5 * (1.0 - disocclusion_factor.x);
-    t -= 0.5 * (1.0 - disocclusion_factor.y);
+    var t = params.step;
+    t += (1.0 - params.step) * (1.0 - disocclusion_factor.x);
+    t -= params.step * (1.0 - disocclusion_factor.y);
     var color = mix(previous_game.raw, current_game.raw, saturate(t));
     let disoccluded = saturate(1.0 - min(disocclusion_factor.x, disocclusion_factor.y));
     if previous_game.weight_sum == 0.0 {
@@ -711,7 +715,7 @@ fn interpolate_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     var of_t = 1.0;
     if previous_of.weight_sum > 0.0 && current_of.weight_sum > 0.0 {
-        of_t = 0.5;
+        of_t = params.step;
     } else if previous_of.weight_sum > 0.0 {
         of_t = 0.0;
     }

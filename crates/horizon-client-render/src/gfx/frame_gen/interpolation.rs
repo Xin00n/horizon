@@ -65,6 +65,9 @@ pub struct Inputs<'a> {
     pub fov_y: f32,
     /// The previous frame is unrelated (first frame, resize, teleport): show this one.
     pub reset: bool,
+    /// How far between the previous real frame (0) and this one (1) the made frame sits:
+    /// 0.5 for the frame between them (2x), 0.25, 0.5 and 0.75 for the three of 4x.
+    pub step: f32,
     /// The optical flow from the previous frame's `color` to this one's
     /// (`OpticalFlow::vectors`, `scene_change`).
     pub flow_vectors: &'a wgpu::TextureView,
@@ -85,7 +88,9 @@ struct Params {
     reset: u32,
     tan_half_fov: f32,
     level_size: [i32; 2],
-    _pad: [u32; 2],
+    /// `step` with the room AMD's struct leaves at its end.
+    step: f32,
+    _pad: [u32; 1],
 }
 
 /// The game vector field pyramid's levels (`LoadInpaintedGameFieldMv`) and the
@@ -146,6 +151,9 @@ pub struct Interpolation {
     /// The last dispatch's colour (`PREVIOUS_INTERPOLATION_SOURCE`), made on the first.
     previous: Option<wgpu::Texture>,
     render: Option<RenderTargets>,
+    /// This frame's constants as the blend pass reads them, for drawing the made frame
+    /// again further along the two real ones (`shift`).
+    blend_params: Option<Params>,
 }
 
 fn texture(
@@ -365,6 +373,7 @@ impl Interpolation {
             ),
             previous: None,
             render: None,
+            blend_params: None,
         }
     }
 
@@ -428,9 +437,13 @@ impl Interpolation {
             reset: u32::from(reset),
             tan_half_fov: (0.5 * inputs.fov_y).tan() * render[0] as f32 / render[1].max(1) as f32,
             level_size: [0; 2],
-            _pad: [0; 2],
+            step: inputs.step,
+            _pad: [0; 1],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&base));
+        // The blend pass is the one that places the made frame between the two real ones
+        // (4x draws it again further along them): its own copy of the step, written below.
+        self.blend_params = Some(base);
         let level_params = |buffers: &[wgpu::Buffer], sizes: &[[u32; 2]]| {
             for (buffer, size) in buffers.iter().zip(sizes) {
                 let params = Params {
@@ -639,6 +652,18 @@ impl Interpolation {
     /// encoded as `Inputs::color`'s is.
     pub fn output(&self) -> &wgpu::TextureView {
         &self.output
+    }
+
+    /// Draws the made frame again, `step` of the way between the two real ones (0.5 was
+    /// the one drawn; 4x draws 0.25 and 0.75 after it). Everything else the blend pass
+    /// reads is this frame's, still bound. `1.0` puts the params back as the next frame
+    /// expects them.
+    pub fn shift(&mut self, queue: &wgpu::Queue, step: f32) {
+        let Some(params) = self.blend_params.as_mut() else {
+            return;
+        };
+        params.step = step;
+        queue.write_buffer(&self.params, 0, bytemuck::bytes_of(params));
     }
 }
 

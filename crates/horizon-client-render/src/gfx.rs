@@ -6614,12 +6614,14 @@ impl Renderer {
     pub fn frame_generation_share(&self) -> Option<f32> {
         self.frame_gen.made_share
     }
-    /// Frame generation on or off (FSR 3.1's frame interpolation).
-    pub fn set_frame_generation(&mut self, on: bool) {
-        if !on {
+    /// Frame generation on or off, and how many frames it makes per real one (FSR 3.1's
+    /// frame interpolation: 2x, or 4x for three made frames).
+    pub fn set_frame_generation(&mut self, made_per_real: u32) {
+        if made_per_real == 0 && self.frame_gen.on {
             self.frame_gen.stop();
         }
-        self.frame_gen.on = on;
+        self.frame_gen.on = made_per_real > 0;
+        self.frame_gen.made_per_real = made_per_real.max(1);
     }
     /// `upscale`: output pixels per rendered pixel, for TAA to rebuild (1: native).
     /// `sharpness`: how much TAA's upscaled picture is sharpened, 0..=1.
@@ -11678,7 +11680,7 @@ impl Renderer {
                 screen: &view_target,
                 resolved: resolved.as_ref(),
             });
-        } else if let (Some((_, generated)), Some((_, depth))) = (&fg_frames, &scaled) {
+        } else if let (Some((_, generated, between)), Some((_, depth))) = (&fg_frames, &scaled) {
             let camera = frame_gen::Camera {
                 jittered,
                 view_proj,
@@ -11702,7 +11704,8 @@ impl Renderer {
                 hand_view_proj,
             };
             let onto = (&view_target, &target_texture, generated);
-            fg_made = self.draw_generated(&mut encoder, frame, &camera, &overlay, onto);
+            let made = self.draw_generated(&mut encoder, frame, &camera, &overlay, onto, &between);
+            fg_made = made > 0;
         } else if scaled.is_some() {
             self.world_post.finish(
                 &mut self.uploads,
@@ -11806,7 +11809,7 @@ impl Renderer {
             .unwrap_or_else(|| target_texture.clone());
         // Under `HORIZON_FRAMEGEN_DEBUG=generated` a screenshot is the made frame.
         let shown_texture = match &fg_frames {
-            Some((_, generated)) if fg_made && frame_gen::generated_only() => generated,
+            Some((_, generated, _)) if fg_made && frame_gen::generated_only() => generated,
             _ => &sdr_texture,
         };
         let readback = readback.or_else(|| {
@@ -12050,8 +12053,8 @@ impl Renderer {
             if reconfigure {
                 self.configure_surface();
             }
-        } else if let Some((real, generated)) = fg_frames {
-            self.present_generated(real, generated, fg_made);
+        } else if let Some((real, generated, between)) = fg_frames {
+            self.present_generated(real, generated, between, fg_made);
         }
         if self.surface.is_none() {
             // No swapchain paces offscreen frames: keep two on the GPU at most.
