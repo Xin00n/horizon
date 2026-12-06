@@ -386,32 +386,53 @@ impl FarDetail {
     }
 }
 
-/// Frame generation: a frame made between each two real ones.
+/// Frame generation: frames made between each two real ones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum FrameGeneration {
     #[default]
     Off,
     /// AMD FidelityFX Super Resolution 3.1's frame interpolation, ported to WGSL.
     Fsr31,
+    /// The same interpolation, at the highest rate AMD's frame generation offers: three made
+    /// frames between each two real ones. FSR 3.1's interpolation itself (the optical flow and
+    /// the inpainting); "4x" is the multiplier, not FSR 4, whose interpolation has no published
+    /// WGSL or HLSL to port.
+    Fsr31FourTimes,
 }
 impl FrameGeneration {
-    pub const ALL: [FrameGeneration; 2] = [FrameGeneration::Off, FrameGeneration::Fsr31];
+    pub const ALL: [FrameGeneration; 3] = [
+        FrameGeneration::Off,
+        FrameGeneration::Fsr31,
+        FrameGeneration::Fsr31FourTimes,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             FrameGeneration::Off => "off",
             FrameGeneration::Fsr31 => "fsr3.1",
+            FrameGeneration::Fsr31FourTimes => "fsr3.1x4",
         }
     }
     pub fn label(self) -> &'static str {
         match self {
             FrameGeneration::Off => "Off",
-            FrameGeneration::Fsr31 => "FSR 3.1",
+            FrameGeneration::Fsr31 => "FSR 3.1 (2x)",
+            FrameGeneration::Fsr31FourTimes => "FSR 3.1 (4x)",
+        }
+    }
+    /// Made frames per real frame: one between each two real ones, or three.
+    pub fn made_frames(self) -> u32 {
+        match self {
+            FrameGeneration::Off => 0,
+            FrameGeneration::Fsr31 => 1,
+            FrameGeneration::Fsr31FourTimes => 3,
         }
     }
     fn parse(s: &str) -> Self {
         Self::ALL
             .into_iter()
             .find(|f| f.name() == s)
+            // The label the setting carried before the multiplier named its rate.
+            .or_else(|| (s == "FSR 3.1").then_some(FrameGeneration::Fsr31))
             .unwrap_or_default()
     }
 }
@@ -1422,6 +1443,26 @@ pub use preset::apply_preset;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Frame generation's rate is saved by name, read back, and an older file's plain "FSR 3.1"
+    /// still means 2x.
+    #[test]
+    fn frame_generation_keeps_its_rate_through_the_file() {
+        for (file, generation, made) in [
+            ("frameGeneration:off\n", FrameGeneration::Off, 0),
+            ("frameGeneration:fsr3.1\n", FrameGeneration::Fsr31, 1),
+            ("frameGeneration:fsr3.1x4\n", FrameGeneration::Fsr31FourTimes, 3),
+            // Files written before the rate was named.
+            ("frameGeneration:FSR 3.1\n", FrameGeneration::Fsr31, 1),
+            ("frameGeneration:whatever\n", FrameGeneration::Off, 0),
+        ] {
+            let g = Graphics::parse(file);
+            assert_eq!(g.frame_generation, generation, "{file}");
+            assert_eq!(g.frame_generation.made_frames(), made, "{file}");
+            let saved = g.serialize();
+            assert_eq!(Graphics::parse(&saved).frame_generation, generation, "{file}");
+        }
+    }
 
     /// UI Brightness is saved in nits, 0 for Auto. An older file's share of Paper White reads
     /// as Auto at 100% or with Paper White on Auto, else as that share of it to the nearest step.

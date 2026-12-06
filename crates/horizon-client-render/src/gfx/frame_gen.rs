@@ -52,6 +52,8 @@ fn debug() -> Option<&'static str> {
 
 pub struct FrameGen {
     pub on: bool,
+    /// Made frames per real frame: one (2x) or three (4x, AMD's highest).
+    pub made_per_real: u32,
     /// The present thread failed to show a frame (or died): until the renderer has
     /// acquired a frame itself, the normal path runs and handles the surface.
     pub paused: bool,
@@ -73,8 +75,12 @@ pub struct FrameGen {
     /// The last frame's hand vertices and the bob and view they were drawn with.
     hand: Vec<crate::mesher::Vertex>,
     hand_view: Mat4,
-    /// Offscreen, the frame the made frame is drawn into.
+    /// Offscreen, the frame the made frame is drawn into, and the frames between it and the
+    /// real one (4x).
     offscreen_generated: Option<wgpu::Texture>,
+    offscreen_extra: Vec<wgpu::Texture>,
+    /// The extras `frames` handed out this frame, given back by `present`.
+    offscreen_pending: Vec<wgpu::Texture>,
     /// Motion vectors for what moves on its own, made on the first frame.
     motion: Option<motion::ObjectMotion>,
     /// Real frames and made ones handed to the screen since `shown_since`, and the share
@@ -120,6 +126,7 @@ impl FrameGen {
     pub fn new() -> Self {
         Self {
             on: false,
+            made_per_real: 1,
             paused: false,
             refused: false,
             no_room: false,
@@ -131,6 +138,8 @@ impl FrameGen {
             hand: Vec::new(),
             hand_view: Mat4::IDENTITY,
             offscreen_generated: None,
+            offscreen_extra: Vec::new(),
+            offscreen_pending: Vec::new(),
             motion: None,
             real: 0,
             made: 0,
@@ -152,6 +161,8 @@ impl FrameGen {
         self.stop();
         self.gpu = None;
         self.offscreen_generated = None;
+        self.offscreen_extra.clear();
+        self.offscreen_pending.clear();
         self.motion = None;
         self.no_room = true;
     }
@@ -244,18 +255,31 @@ impl FrameGen {
         offscreen: Option<&wgpu::Texture>,
         window: &Arc<winit::window::Window>,
         config: &wgpu::SurfaceConfiguration,
-    ) -> Option<(wgpu::Texture, wgpu::Texture)> {
+    ) -> Option<(wgpu::Texture, wgpu::Texture, Vec<wgpu::Texture>)> {
         let Some(surface) = surface else {
             let real = offscreen.cloned().unwrap_or_else(|| frame(device, config));
-            if self
-                .offscreen_generated
-                .as_ref()
-                .is_none_or(|t| t.size() != real.size())
-            {
+            let stale = |t: &Option<wgpu::Texture>| {
+                t.as_ref().is_none_or(|t| t.size() != real.size())
+            };
+            if stale(&self.offscreen_generated) {
                 self.offscreen_generated = Some(frame(device, config));
             }
+            // 4x: the frames between the first made one and the real one.
+            while self.offscreen_extra.len() + 2 < self.made_per_real as usize {
+                self.offscreen_extra.push(frame(device, config));
+            }
+            while self.offscreen_extra.len() + 2 > self.made_per_real as usize {
+                self.offscreen_extra.pop();
+            }
+            for extra in &mut self.offscreen_extra {
+                if stale(extra) {
+                    *extra = frame(device, config);
+                }
+            }
             let generated = self.offscreen_generated.clone().expect("made above");
-            return Some((real, generated));
+            let extras = self.offscreen_extra.clone();
+            self.offscreen_pending = extras.clone();
+            return Some((real, generated, extras));
         };
         if self.presenter.as_ref().is_some_and(|p| p.config != *config) {
             self.presenter = None;
@@ -273,7 +297,14 @@ impl FrameGen {
             self.stop();
             self.paused = true;
         }
-        pair
+        pair.map(|(real, generated)| {
+            // 4x: the frames between the first made one and the real one, taken from the
+            // thread's spare frames and given back with the pair.
+            let extras: Vec<wgpu::Texture> = (1..self.made_per_real)
+                .filter_map(|_| presenter.free.recv().ok())
+                .collect();
+            (real, generated, extras)
+        })
     }
 
     /// The world's target at the screen's size this frame, where `Post::finish` draws, in
@@ -343,9 +374,11 @@ impl FrameGen {
         post.finish_with(encoder, screen, group, None);
     }
 
-    /// Draw the made frame's world onto `generated`. `peak`: on the float frame, the
-    /// display's peak in paper whites (`OpticalFlow::dispatch`). Returns false when there is
-    /// no made frame (the first after a reset): `generated` then holds this frame's world.
+    /// Draw the made frame's world onto `generated`, and (4x) the frames between it and the
+    /// real one onto `extras`, each further along the two real frames' motion. `peak`: on the
+    /// float frame, the display's peak in paper whites (`OpticalFlow::dispatch`). Returns the
+    /// number of made frames drawn: 0 when there are none (the first after a reset), the
+    /// target then holding this frame's world.
     #[allow(clippy::too_many_arguments)]
     pub fn generate(
         &mut self,
@@ -354,9 +387,10 @@ impl FrameGen {
         encoder: &mut wgpu::CommandEncoder,
         post: &super::world_post::Post,
         generated: &wgpu::TextureView,
+        extras: &[wgpu::Texture],
         camera: &Camera,
         peak: Option<f32>,
-    ) -> bool {
+    ) -> u32 {
         let gpu = self.gpu.as_mut().expect("world() ran this frame");
         let reset = gpu.reset || camera.reproject.is_none();
         let reproject = camera.reproject.unwrap_or(Mat4::IDENTITY);
@@ -397,14 +431,27 @@ impl FrameGen {
         gpu.reset = false;
         if debug() == Some("motion") {
             post.finish_with(encoder, generated, &post.bind(device, &object_motion), None);
-            return true;
+            return 1;
         }
         if reset {
             post.finish_with(encoder, generated, &gpu.world_group, None);
-        } else {
-            post.finish_with(encoder, generated, &gpu.output_group, None);
+            return 0;
         }
-        !reset
+        post.finish_with(encoder, generated, &gpu.output_group, None);
+        // 4x: the other made frames, the same interpolation moved further along the two real
+        // frames' motion (`Interpolation::shift`).
+        for (i, extra) in extras.iter().enumerate() {
+            let step = (i + 2) as f32 / (self.made_per_real + 1) as f32;
+            gpu.interpolation.shift(queue, step);
+            post.finish_with(
+                encoder,
+                &extra.create_view(&Default::default()),
+                &gpu.output_group,
+                None,
+            );
+        }
+        gpu.interpolation.shift(queue, 1.0);
+        1 + extras.len() as u32
     }
 
     /// The present thread presented a frame.
@@ -414,12 +461,19 @@ impl FrameGen {
             .is_some_and(|p| p.shown.load(Ordering::Relaxed))
     }
 
-    /// Hand this frame's pair to the present thread, after the frame's submission: the
-    /// made frame (when `made`) goes first.
-    pub fn present(&mut self, real: wgpu::Texture, generated: wgpu::Texture, made: bool) {
+    /// Hand this frame's frames to the present thread, after the frame's submission: the
+    /// made ones first (`made`: how many were drawn, `between` of them after the first), then
+    /// the real one.
+    pub fn present(
+        &mut self,
+        real: wgpu::Texture,
+        generated: wgpu::Texture,
+        between: Vec<wgpu::Texture>,
+        made: bool,
+    ) {
         let now = Instant::now();
         if let Some(last) = self.last {
-            // A real frame's time, smoothed: the made frame shows for half of it.
+            // A real frame's time, smoothed: each made frame shows for a share of it.
             let dt = (now - last).min(Duration::from_millis(250));
             self.interval = self.interval.mul_f32(0.9) + dt.mul_f32(0.1);
         }
@@ -430,12 +484,15 @@ impl FrameGen {
             self.made_share = Some(self.made as f32 / self.real as f32);
             (self.real, self.made, self.shown_since) = (0, 0, now);
         }
+        // 4x's in-between frames show a `1 / (1 + made)` of the real frame's time each.
+        let interval = self.interval / (1 + self.made_per_real);
         let Some(send) = self.presenter.as_ref().and_then(|p| p.send.as_ref()) else {
             return;
         };
         let pair = if generated_only() {
             Pair {
                 first: None,
+                between: Vec::new(),
                 second: generated,
                 spare: Some(real),
                 interval: self.interval,
@@ -443,13 +500,15 @@ impl FrameGen {
         } else if made {
             Pair {
                 first: Some(generated),
+                between,
                 second: real,
                 spare: None,
-                interval: self.interval,
+                interval,
             }
         } else {
             Pair {
                 first: None,
+                between: Vec::new(),
                 second: real,
                 spare: Some(generated),
                 interval: self.interval,
@@ -477,7 +536,8 @@ impl super::Renderer {
         camera: &Camera,
         overlay: &super::Overlay,
         (view_target, target, generated): (&wgpu::TextureView, &wgpu::Texture, &wgpu::Texture),
-    ) -> bool {
+        between: &[wgpu::Texture],
+    ) -> u32 {
         let format = self.output.frame.format;
         let world = self
             .frame_gen
@@ -508,33 +568,35 @@ impl super::Renderer {
             encoder,
             &self.world_post,
             made_onto.0,
+            between,
             camera,
             peak,
         );
         // With HDR output, a reset's world too under the debug view, which shows `generated`.
-        if made || peak.is_some() && generated_only() {
+        if made > 0 || peak.is_some() && generated_only() {
             self.draw_overlay(encoder, frame, made_onto.0, made_onto.1, overlay);
             if let Some(hdr) = &self.hdr {
                 hdr.present_staged(&mut self.uploads, encoder, generated, None);
             }
         }
         if peak.is_some() {
-            let debug = made && generated_only();
+            let debug = made > 0 && generated_only();
             self.frame_gen
                 .show_world(encoder, &self.world_post, view_target, debug);
         }
         made
     }
 
-    /// Hands this frame's pair to the present thread (`FrameGen::present`); once it has
+    /// Hands this frame's frames to the present thread (`FrameGen::present`); once it has
     /// presented, HDR output has shown a frame (`hdr_start`).
     pub(super) fn present_generated(
         &mut self,
         real: wgpu::Texture,
         generated: wgpu::Texture,
+        between: Vec<wgpu::Texture>,
         made: bool,
     ) {
-        self.frame_gen.present(real, generated, made);
+        self.frame_gen.present(real, generated, between, made);
         if self.frame_gen.shown() {
             self.drop_hdr_marker();
         }
@@ -566,6 +628,9 @@ fn frame(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::Te
 /// `second` (the real one) half an `interval` later; `spare` goes straight back.
 struct Pair {
     first: Option<wgpu::Texture>,
+    /// The frames between `first` and `second` (4x): shown one after another, each a
+    /// `interval / (1 + made)` after the one before.
+    between: Vec<wgpu::Texture>,
     second: wgpu::Texture,
     spare: Option<wgpu::Texture>,
     interval: Duration,
@@ -652,16 +717,25 @@ impl Presenter {
                     shown_here.store(true, Ordering::Relaxed);
                 };
                 while let Ok(pair) = receive.recv() {
-                    if let Some(first) = pair.first {
-                        let shown = Instant::now();
-                        show(&first);
-                        let _ = give.send(first);
+                    let mut shown = Instant::now();
+                    let pace = |shown: &mut Instant| {
                         // ponytail: sleep pacing; a spin for the last half millisecond
                         // if it shows uneven on some systems.
-                        let due = shown + pair.interval / 2;
+                        let due = *shown + pair.interval / 2;
                         if let Some(wait) = due.checked_duration_since(Instant::now()) {
                             thread::sleep(wait);
                         }
+                        *shown = Instant::now();
+                    };
+                    if let Some(first) = pair.first {
+                        show(&first);
+                        let _ = give.send(first);
+                        pace(&mut shown);
+                    }
+                    for frame in &pair.between {
+                        show(frame);
+                        let _ = give.send(frame.clone());
+                        pace(&mut shown);
                     }
                     show(&pair.second);
                     let _ = give.send(pair.second);

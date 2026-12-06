@@ -164,8 +164,9 @@ pub(super) struct Abandoned {
     /// The section copies staged before the frame.
     pub copies: Option<wgpu::CommandBuffer>,
     pub surface: Option<wgpu::SurfaceTexture>,
-    /// Frame generation's pair, taken from its present thread.
-    pub generated: Option<(wgpu::Texture, wgpu::Texture)>,
+    /// Frame generation's frames, taken from its present thread: the real one, the made
+    /// one and (4x) the ones between them.
+    pub generated: Option<(wgpu::Texture, wgpu::Texture, Vec<wgpu::Texture>)>,
     /// A screenshot the frame took, asked for again.
     pub screenshot: Option<super::ScreenshotRequest>,
     /// The frame's own scopes, still open: read first, and where they caught running out of
@@ -181,7 +182,7 @@ impl Abandoned {
         encoder: wgpu::CommandEncoder,
         copies: Option<wgpu::CommandBuffer>,
         surface: Option<wgpu::SurfaceTexture>,
-        generated: Option<(wgpu::Texture, wgpu::Texture)>,
+        generated: Option<(wgpu::Texture, wgpu::Texture, Vec<wgpu::Texture>)>,
         backstop: Option<super::GpuChecks>,
     ) -> Self {
         Self {

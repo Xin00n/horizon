@@ -407,7 +407,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                         h(
                             H::FrameGeneration,
                             Medium,
-                            "Shows a made-up frame between each two real ones: smoother, a little more lag.",
+                            "Shows made-up frames between the real ones: smoother, a little more lag. 2x makes one, 4x three (AMD's highest). FSR 3.1's interpolation: FSR 4's has no shader source to port.",
                         ),
                     ],
                 ),
@@ -3024,7 +3024,8 @@ mod tests {
         let missed: Vec<_> = missed
             .into_iter()
             .filter(|m| !m.starts_with(|c: char| c.is_ascii_digit()) && !m.starts_with("Auto ("))
-            .filter(|m| !["An", "Aus", "FSR 3.1", "key.keyboard.unknown"].contains(&m.as_str()))
+            .filter(|m| !m.starts_with("FSR 3.1"))
+            .filter(|m| !["An", "Aus", "key.keyboard.unknown"].contains(&m.as_str()))
             .collect();
         assert_eq!(missed, Vec::<String>::new());
     }
