@@ -407,7 +407,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                         h(
                             H::FrameGeneration,
                             Medium,
-                            "Shows made-up frames between the real ones: smoother, a little more lag. 2x makes one, 4x three (AMD's highest). FSR 3.1's interpolation: FSR 4's has no shader source to port.",
+                            "Shows a made-up frame between each two real ones: smoother, a little more lag.",
                         ),
                     ],
                 ),
