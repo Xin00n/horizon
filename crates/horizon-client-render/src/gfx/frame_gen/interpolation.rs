@@ -818,6 +818,7 @@ mod tests {
                     near: 0.05,
                     far: 512.0,
                     fov_y: 1.2,
+                    step: 0.5,
                     reset: i == 0,
                     flow_vectors: flow.vectors(),
                     scene_change: flow.scene_change(),

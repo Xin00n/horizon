@@ -389,6 +389,8 @@ impl FrameGen {
         extras: &[wgpu::Texture],
         camera: &Camera,
         peak: Option<f32>,
+        /// Where along the two real frames this made frame sits (0.5 for 2x).
+        step: f32,
     ) -> u32 {
         let gpu = self.gpu.as_mut().expect("world() ran this frame");
         let reset = gpu.reset || camera.reproject.is_none();
@@ -422,6 +424,7 @@ impl FrameGen {
                 near: camera.near,
                 far: camera.far,
                 fov_y: camera.fov_y,
+                step,
                 reset,
                 flow_vectors: gpu.flow.vectors(),
                 scene_change: gpu.flow.scene_change(),
@@ -570,6 +573,9 @@ impl super::Renderer {
             between,
             camera,
             peak,
+            between
+                .first()
+                .map_or(0.5, |_| 1.0 / (between.len() + 2) as f32),
         );
         // With HDR output, a reset's world too under the debug view, which shows `generated`.
         if made > 0 || peak.is_some() && generated_only() {
