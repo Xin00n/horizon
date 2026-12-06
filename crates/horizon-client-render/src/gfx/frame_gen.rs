@@ -258,9 +258,8 @@ impl FrameGen {
     ) -> Option<(wgpu::Texture, wgpu::Texture, Vec<wgpu::Texture>)> {
         let Some(surface) = surface else {
             let real = offscreen.cloned().unwrap_or_else(|| frame(device, config));
-            let stale = |t: &Option<wgpu::Texture>| {
-                t.as_ref().is_none_or(|t| t.size() != real.size())
-            };
+            let stale =
+                |t: &Option<wgpu::Texture>| t.as_ref().is_none_or(|t| t.size() != real.size());
             if stale(&self.offscreen_generated) {
                 self.offscreen_generated = Some(frame(device, config));
             }

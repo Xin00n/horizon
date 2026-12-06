@@ -1451,7 +1451,11 @@ mod tests {
         for (file, generation, made) in [
             ("frameGeneration:off\n", FrameGeneration::Off, 0),
             ("frameGeneration:fsr3.1\n", FrameGeneration::Fsr31, 1),
-            ("frameGeneration:fsr3.1x4\n", FrameGeneration::Fsr31FourTimes, 3),
+            (
+                "frameGeneration:fsr3.1x4\n",
+                FrameGeneration::Fsr31FourTimes,
+                3,
+            ),
             // Files written before the rate was named.
             ("frameGeneration:FSR 3.1\n", FrameGeneration::Fsr31, 1),
             ("frameGeneration:whatever\n", FrameGeneration::Off, 0),
@@ -1460,7 +1464,11 @@ mod tests {
             assert_eq!(g.frame_generation, generation, "{file}");
             assert_eq!(g.frame_generation.made_frames(), made, "{file}");
             let saved = g.serialize();
-            assert_eq!(Graphics::parse(&saved).frame_generation, generation, "{file}");
+            assert_eq!(
+                Graphics::parse(&saved).frame_generation,
+                generation,
+                "{file}"
+            );
         }
     }
 
