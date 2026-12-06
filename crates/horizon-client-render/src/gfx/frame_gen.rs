@@ -288,7 +288,7 @@ impl FrameGen {
         });
         // A closed channel: the thread died.
         let made = self.made_per_real;
-        let pair = if presenter.failed.load(Ordering::Relaxed) {
+        let pair = if presenter.failed() {
             None
         } else {
             presenter.free.recv().ok().zip(presenter.free.recv().ok())
