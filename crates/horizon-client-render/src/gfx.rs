@@ -11704,7 +11704,7 @@ impl Renderer {
                 hand_view_proj,
             };
             let onto = (&view_target, &target_texture, generated);
-            let made = self.draw_generated(&mut encoder, frame, &camera, &overlay, onto, &between);
+            let made = self.draw_generated(&mut encoder, frame, &camera, &overlay, onto, between);
             fg_made = made > 0;
         } else if scaled.is_some() {
             self.world_post.finish(

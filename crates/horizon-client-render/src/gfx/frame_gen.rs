@@ -288,7 +288,11 @@ impl FrameGen {
         });
         // A closed channel: the thread died.
         let made = self.made_per_real;
-        let pair = presenter.free.recv().ok().zip(presenter.free.recv().ok());
+        let pair = if presenter.failed.load(Ordering::Relaxed) {
+            None
+        } else {
+            presenter.free.recv().ok().zip(presenter.free.recv().ok())
+        };
         // 4x: the frames between the first made one and the real one, taken from the
         // thread's spare frames and given back with the pair.
         let pair = pair.map(|(real, generated)| {
