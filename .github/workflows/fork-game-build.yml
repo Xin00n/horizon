@@ -50,7 +50,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
       - name: Build the client and the CLI
-        run: cargo build --release --locked -p horizon-client-lib --bin horizon-client --bin horizon-ctl
+        run: cargo build --release --locked -p horizon-game --bin horizon-client -p horizon-client-lib --bin horizon-ctl
       - name: Stage
         run: |
           mkdir -p dist
