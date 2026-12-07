@@ -1,0 +1,64 @@
+name: fork game build
+# Builds the game client on GitHub's own runners, from `ref`. The upstream game-build.yml asks for
+# self-hosted and Mac mini runners a fork does not have, and its workflow_call-only trigger cannot be
+# dispatched. This is the same cargo build of the client and the CLI, packaged as an artifact.
+#
+# `gh workflow run fork-game-build.yml --ref main -f ref=<sha>`
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The commit to build
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - name: windows
+            os: windows-latest
+            target: x86_64-pc-windows-gnu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - id: rust
+        run: echo "version=$(cat tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}-${{ matrix.target }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: ALSA and udev headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+      - name: Build the client and the CLI
+        run: cargo build --release --locked -p horizon-client-lib --bin horizon-client --bin horizon-ctl
+      - name: Stage
+        run: |
+          mkdir -p dist
+          suffix=$([ "$RUNNER_OS" = Windows ] && echo .exe || echo '')
+          cp "target/release/horizon-client$suffix" "dist/horizon-client-${{ matrix.name }}$suffix"
+          cp "target/release/horizon-ctl$suffix" "dist/horizon-ctl-${{ matrix.name }}$suffix"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: game-${{ matrix.name }}
+          path: dist
+          if-no-files-found: error
