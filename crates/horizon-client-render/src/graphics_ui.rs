@@ -407,7 +407,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                         h(
                             H::FrameGeneration,
                             Medium,
-                            "Makes 2x to 6x frames between real ones: smoother, a little more lag.",
+                            "Shows a made-up frame between each two real ones: smoother, a little more lag.",
                         ),
                     ],
                 ),
