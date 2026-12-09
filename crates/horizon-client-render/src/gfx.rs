@@ -7806,9 +7806,8 @@ impl Renderer {
         }
         laps.lap("r_prepare");
         // Frame generation: its present thread acquires and presents, this frame draws
-        // into frames of its own. Not over menus that blur the frame, a shader pack's own post
-        // passes, HDR output without the HUD's layer (or the float frame HDR was started
-        // with) or the title screen.
+        // into frames of its own. Not over menus that blur the frame, HDR output without
+        // the HUD's layer (or the float frame HDR was started with) or the title screen.
         let fg = self.frame_gen.on
             && !(self.frame_gen.paused || self.frame_gen.refused || self.frame_gen.no_room)
             && (self.hdr.as_ref()).map_or(
@@ -7817,8 +7816,6 @@ impl Renderer {
             )
             && !frame.title
             && frame.menu_blur.is_none()
-            && self.pack_post.as_ref().is_none_or(|p| p.1.is_none())
-            && self.executor.is_none()
             && (self.surface.is_none()
                 || self.config.usage.contains(wgpu::TextureUsages::COPY_DST));
         if !fg {
@@ -11508,6 +11505,11 @@ impl Renderer {
                 self.draw_hand(&mut pass, hand_quads, world_quads + additive_quads);
             }
         }
+        let fg_world = fg_frames.as_ref().map(|_| {
+            let format = self.output.frame.format;
+            self.frame_gen.world(&self.device, &self.world_post, &self.config, format)
+        });
+        let world_target = fg_world.as_ref().unwrap_or(&view_target);
         if let Some((color, depth)) = &scaled
             && pack_post
             && let Some((dimension, Some(mut post))) = self.pack_post.take()
@@ -11620,7 +11622,7 @@ impl Renderer {
                 &mut encoder,
                 color,
                 depth,
-                &view_target,
+                world_target,
                 frame,
                 &frame.pack,
                 size,
@@ -11677,10 +11679,18 @@ impl Renderer {
             native.run_output(external::WorldOutput {
                 device: &self.device,
                 encoder: &mut encoder,
-                screen: &view_target,
+                screen: world_target,
                 resolved: resolved.as_ref(),
             });
-        } else if let (Some((_, generated, between)), Some((_, depth))) = (&fg_frames, &scaled) {
+        } else if scaled.is_some() {
+            self.world_post.finish(
+                &mut self.uploads,
+                &mut encoder,
+                world_target,
+                self.own_timing.as_mut(),
+            );
+        }
+        if let (Some((_, generated, between)), Some((_, depth))) = (&fg_frames, &scaled) {
             let camera = frame_gen::Camera {
                 jittered,
                 view_proj,
@@ -11693,7 +11703,7 @@ impl Renderer {
                 fov_y: frame.fov_degrees.to_radians(),
             };
             let overlay = Overlay {
-                hand_quads: hand_quads * u32::from(!pack_draws_hand),
+                hand_quads: hand_quads * u32::from(!pack_draws_hand && !hand_in_world),
                 first_hand_vertex: made_hand_vertex,
                 crosshair,
                 first_crosshair: debug_depth + debug_top,
@@ -11706,13 +11716,6 @@ impl Renderer {
             let onto = (&view_target, &target_texture, generated);
             let made = self.draw_generated(&mut encoder, frame, &camera, &overlay, onto, between);
             fg_made = made > 0;
-        } else if scaled.is_some() {
-            self.world_post.finish(
-                &mut self.uploads,
-                &mut encoder,
-                &view_target,
-                self.own_timing.as_mut(),
-            );
         }
         if !frame.title {
             self.draw_world_views(&mut encoder, frame, globals, flat_frame, entity_quads);

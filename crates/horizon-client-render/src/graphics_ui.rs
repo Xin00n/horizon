@@ -407,7 +407,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                         h(
                             H::FrameGeneration,
                             Medium,
-                            "Shows a made-up frame between each two real ones: smoother, a little more lag.",
+                            "Makes 2x to 6x frames between real ones: smoother, a little more lag.",
                         ),
                     ],
                 ),
@@ -835,6 +835,13 @@ impl H {
             H::ResolutionScale => Some((g.resolution_scale as f32 - 50.0) / 150.0),
             H::TargetFps => Some((g.target_fps as f32 - 30.0) / 210.0),
             H::UpscalingSharpness => Some(g.upscaling_sharpness as f32 / 100.0),
+            H::FrameGeneration => {
+                let i = FrameGeneration::ALL
+                    .iter()
+                    .position(|&f| f == g.frame_generation)
+                    .unwrap_or(0);
+                Some(i as f32 / (FrameGeneration::ALL.len() - 1) as f32)
+            }
             // Auto, then 10..480 by 10.
             H::HdrPaperWhite => Some(crate::graphics::nits_position(g.hdr_paper_white)),
             H::HdrUiBrightness => Some(crate::graphics::nits_position(g.hdr_ui_nits)),
@@ -857,6 +864,7 @@ impl H {
             H::ResolutionScale => Some(30),
             H::TargetFps => Some(42),
             H::UpscalingSharpness => Some(20),
+            H::FrameGeneration => Some((FrameGeneration::ALL.len() - 1) as u32),
             H::HdrPaperWhite | H::HdrUiBrightness => Some(crate::graphics::NITS_STEPS),
             H::HdrPeak => Some(PEAK_POSITIONS),
             H::HdrBlackLevel => Some(100),
@@ -1040,6 +1048,11 @@ impl H {
             H::ResolutionScale => g.resolution_scale = (50.0 + (v * 30.0).round() * 5.0) as u32,
             H::TargetFps => g.target_fps = (30.0 + (v * 42.0).round() * 5.0) as u32,
             H::UpscalingSharpness => g.upscaling_sharpness = (v * 20.0).round() as u32 * 5,
+            H::FrameGeneration => {
+                let last = (FrameGeneration::ALL.len() - 1) as f32;
+                let i = (v.clamp(0.0, 1.0) * last).round() as usize;
+                g.frame_generation = FrameGeneration::ALL[i];
+            }
             H::HdrPaperWhite => g.hdr_paper_white = crate::graphics::nits_at(v),
             H::HdrUiBrightness => g.hdr_ui_nits = crate::graphics::nits_at(v),
             H::HdrPeak => {
@@ -1135,9 +1148,6 @@ impl H {
                     g.screenshot_quality,
                     back,
                 )
-            }
-            H::FrameGeneration => {
-                g.frame_generation = step(&FrameGeneration::ALL, g.frame_generation, back)
             }
             // Any choice tries HDR output again on a driver a start failed on.
             H::Hdr => {
@@ -2848,6 +2858,7 @@ mod tests {
             H::ResolutionScale,
             H::TargetFps,
             H::UpscalingSharpness,
+            H::FrameGeneration,
             H::HdrPaperWhite,
             H::HdrPeak,
             H::HdrBlackLevel,

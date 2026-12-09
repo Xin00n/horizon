@@ -52,7 +52,7 @@ fn debug() -> Option<&'static str> {
 
 pub struct FrameGen {
     pub on: bool,
-    /// Made frames per real frame: one (2x) or three (4x, AMD's highest).
+    /// Made frames per real frame: one (2x) up to five (6x).
     pub made_per_real: u32,
     /// The present thread failed to show a frame (or died): until the renderer has
     /// acquired a frame itself, the normal path runs and handles the surface.
@@ -280,14 +280,15 @@ impl FrameGen {
             self.offscreen_pending = extras.clone();
             return Some((real, generated, extras));
         };
-        if self.presenter.as_ref().is_some_and(|p| p.config != *config) {
+        let made = self.made_per_real;
+        let needed = (1 + made as usize).saturating_mul(2).max(FRAMES);
+        if self.presenter.as_ref().is_some_and(|p| p.config != *config || p.frames < needed) {
             self.presenter = None;
         }
         let presenter = self.presenter.get_or_insert_with(|| {
-            Presenter::start(device, queue, surface.clone(), window.clone(), config)
+            Presenter::start(device, queue, surface.clone(), window.clone(), config, needed)
         });
         // A closed channel: the thread died.
-        let made = self.made_per_real;
         let pair = if presenter.failed() {
             None
         } else {
@@ -523,10 +524,8 @@ impl FrameGen {
 }
 
 impl super::Renderer {
-    /// Frame generation's part of a frame once the world is drawn (`scaled`): the world at the
-    /// screen's size becomes the real frame's on `view_target` (`target`'s), and the made
-    /// frame is drawn onto `generated`, the hand and HUD over it (`overlay`) as over the real
-    /// one. Returns whether there is a made frame.
+    /// Runs frame generation from the world already drawn into `FrameGen::world`, then
+    /// draws the hand and HUD over the made frame(s) and copies the real world onto `onto.0`.
     ///
     /// With HDR output the made frame's world is light, as the real one's: it takes the frame
     /// first and goes through the same passes, the tone curve, the HUD's layer and the last
@@ -542,13 +541,6 @@ impl super::Renderer {
         (view_target, target, generated): (&wgpu::TextureView, &wgpu::Texture, &wgpu::Texture),
         between: &[wgpu::Texture],
     ) -> u32 {
-        let format = self.output.frame.format;
-        let world = self
-            .frame_gen
-            .world(&self.device, &self.world_post, &self.config, format);
-        let timing = self.own_timing.as_mut();
-        self.world_post
-            .finish(&mut self.uploads, encoder, &world, timing);
         let peak = self
             .hdr
             .as_ref()
@@ -582,6 +574,15 @@ impl super::Renderer {
         // With HDR output, a reset's world too under the debug view, which shows `generated`.
         if made > 0 || peak.is_some() && generated_only() {
             self.draw_overlay(encoder, frame, made_onto.0, made_onto.1, overlay);
+            if peak.is_none() && made > 0 {
+                for extra in between {
+                    let extra_view = extra.create_view(&wgpu::TextureViewDescriptor {
+                        format: Some(extra.format().remove_srgb_suffix()),
+                        ..Default::default()
+                    });
+                    self.draw_overlay(encoder, frame, &extra_view, extra, overlay);
+                }
+            }
             if let Some(hdr) = &self.hdr {
                 hdr.present_staged(&mut self.uploads, encoder, generated, None);
             }
@@ -657,6 +658,7 @@ fn notify_before_present(vsync: bool) -> bool {
 /// The thread that copies frames to the swapchain and presents them on time.
 struct Presenter {
     config: wgpu::SurfaceConfiguration,
+    frames: usize,
     send: Option<mpsc::SyncSender<Pair>>,
     free: mpsc::Receiver<wgpu::Texture>,
     /// The surface gave something other than a frame: the renderer takes it back.
@@ -673,11 +675,12 @@ impl Presenter {
         surface: Arc<wgpu::Surface<'static>>,
         window: Arc<winit::window::Window>,
         config: &wgpu::SurfaceConfiguration,
+        frames: usize,
     ) -> Self {
         // One pair waiting at most: the renderer then waits as for a swapchain image.
         let (send, receive) = mpsc::sync_channel::<Pair>(1);
         let (give, free) = mpsc::channel();
-        for _ in 0..FRAMES {
+        for _ in 0..frames {
             let _ = give.send(frame(device, config));
         }
         let (device, queue) = (device.clone(), queue.clone());
@@ -754,6 +757,7 @@ impl Presenter {
             .expect("spawn the frame generation present thread");
         Self {
             config: config.clone(),
+            frames,
             send: Some(send),
             free,
             failed,

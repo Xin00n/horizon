@@ -391,40 +391,55 @@ impl FarDetail {
 pub enum FrameGeneration {
     #[default]
     Off,
-    /// AMD FidelityFX Super Resolution 3.1's frame interpolation, ported to WGSL.
+    /// AMD FidelityFX Super Resolution 3.1's frame interpolation, ported to WGSL (2x: 1 made).
     Fsr31,
-    /// The same interpolation, at the highest rate AMD's frame generation offers: three made
-    /// frames between each two real ones. FSR 3.1's interpolation itself (the optical flow and
-    /// the inpainting); "4x" is the multiplier, not FSR 4, whose interpolation has no published
-    /// WGSL or HLSL to port.
+    /// Three times the frame rate (2 made frames between each two real ones).
+    Fsr31ThreeTimes,
+    /// Four times the frame rate (3 made frames between each two real ones).
     Fsr31FourTimes,
+    /// Five times the frame rate (4 made frames between each two real ones).
+    Fsr31FiveTimes,
+    /// Six times the frame rate (5 made frames between each two real ones).
+    Fsr31SixTimes,
 }
 impl FrameGeneration {
-    pub const ALL: [FrameGeneration; 3] = [
+    pub const ALL: [FrameGeneration; 6] = [
         FrameGeneration::Off,
         FrameGeneration::Fsr31,
+        FrameGeneration::Fsr31ThreeTimes,
         FrameGeneration::Fsr31FourTimes,
+        FrameGeneration::Fsr31FiveTimes,
+        FrameGeneration::Fsr31SixTimes,
     ];
     pub fn name(self) -> &'static str {
         match self {
             FrameGeneration::Off => "off",
             FrameGeneration::Fsr31 => "fsr3.1",
+            FrameGeneration::Fsr31ThreeTimes => "fsr3.1x3",
             FrameGeneration::Fsr31FourTimes => "fsr3.1x4",
+            FrameGeneration::Fsr31FiveTimes => "fsr3.1x5",
+            FrameGeneration::Fsr31SixTimes => "fsr3.1x6",
         }
     }
     pub fn label(self) -> &'static str {
         match self {
             FrameGeneration::Off => "Off",
             FrameGeneration::Fsr31 => "FSR 3.1 (2x)",
+            FrameGeneration::Fsr31ThreeTimes => "FSR 3.1 (3x)",
             FrameGeneration::Fsr31FourTimes => "FSR 3.1 (4x)",
+            FrameGeneration::Fsr31FiveTimes => "FSR 3.1 (5x)",
+            FrameGeneration::Fsr31SixTimes => "FSR 3.1 (6x)",
         }
     }
-    /// Made frames per real frame: one between each two real ones, or three.
+    /// Made frames per real frame: one (2x) up to five (6x).
     pub fn made_frames(self) -> u32 {
         match self {
             FrameGeneration::Off => 0,
             FrameGeneration::Fsr31 => 1,
+            FrameGeneration::Fsr31ThreeTimes => 2,
             FrameGeneration::Fsr31FourTimes => 3,
+            FrameGeneration::Fsr31FiveTimes => 4,
+            FrameGeneration::Fsr31SixTimes => 5,
         }
     }
     fn parse(s: &str) -> Self {
@@ -1452,9 +1467,24 @@ mod tests {
             ("frameGeneration:off\n", FrameGeneration::Off, 0),
             ("frameGeneration:fsr3.1\n", FrameGeneration::Fsr31, 1),
             (
+                "frameGeneration:fsr3.1x3\n",
+                FrameGeneration::Fsr31ThreeTimes,
+                2,
+            ),
+            (
                 "frameGeneration:fsr3.1x4\n",
                 FrameGeneration::Fsr31FourTimes,
                 3,
+            ),
+            (
+                "frameGeneration:fsr3.1x5\n",
+                FrameGeneration::Fsr31FiveTimes,
+                4,
+            ),
+            (
+                "frameGeneration:fsr3.1x6\n",
+                FrameGeneration::Fsr31SixTimes,
+                5,
             ),
             // Files written before the rate was named.
             ("frameGeneration:FSR 3.1\n", FrameGeneration::Fsr31, 1),
