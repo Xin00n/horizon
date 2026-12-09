@@ -282,11 +282,22 @@ impl FrameGen {
         };
         let made = self.made_per_real;
         let needed = (1 + made as usize).saturating_mul(2).max(FRAMES);
-        if self.presenter.as_ref().is_some_and(|p| p.config != *config || p.frames < needed) {
+        if self
+            .presenter
+            .as_ref()
+            .is_some_and(|p| p.config != *config || p.frames < needed)
+        {
             self.presenter = None;
         }
         let presenter = self.presenter.get_or_insert_with(|| {
-            Presenter::start(device, queue, surface.clone(), window.clone(), config, needed)
+            Presenter::start(
+                device,
+                queue,
+                surface.clone(),
+                window.clone(),
+                config,
+                needed,
+            )
         });
         // A closed channel: the thread died.
         let pair = if presenter.failed() {

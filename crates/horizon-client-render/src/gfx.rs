@@ -11507,7 +11507,8 @@ impl Renderer {
         }
         let fg_world = fg_frames.as_ref().map(|_| {
             let format = self.output.frame.format;
-            self.frame_gen.world(&self.device, &self.world_post, &self.config, format)
+            self.frame_gen
+                .world(&self.device, &self.world_post, &self.config, format)
         });
         let world_target = fg_world.as_ref().unwrap_or(&view_target);
         if let Some((color, depth)) = &scaled
