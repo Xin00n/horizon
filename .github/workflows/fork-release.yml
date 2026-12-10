@@ -12,8 +12,14 @@ on:
         type: string
         required: true
         default: offline-latest
+      game_run_id:
+        description: Optional fork-game-build run ID whose client/ctl artifacts to include
+        type: string
+        required: false
+        default: ''
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
@@ -79,6 +85,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          path: dist
+          merge-multiple: true
+      - name: Download game artifacts from run
+        if: inputs.game_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.game_run_id }}
           path: dist
           merge-multiple: true
       - name: Checksums
