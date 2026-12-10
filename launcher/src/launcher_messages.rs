@@ -267,6 +267,9 @@ impl Launcher {
                     // After the selection and the queued install: a build waiting for this
                     // install sees both.
                     self.native_look_again(None, None);
+                    if !self.installed.iter().any(|t| build_import::is_imported(t)) {
+                        self.sync_fork_build();
+                    }
                 }
                 Msg::Removed(tag, result) => {
                     self.removing.retain(|t| *t != tag);
@@ -290,6 +293,17 @@ impl Launcher {
                         Err(e) => self.import_error = Some(e),
                     }
                 }
+                Msg::ForkBuildSynced(Some(result)) => {
+                    self.installed = backend::installed();
+                    match result {
+                        Ok(tag) => {
+                            self.settings.pick(tag);
+                            self.save_settings();
+                        }
+                        Err(e) => self.import_error = Some(e),
+                    }
+                }
+                Msg::ForkBuildSynced(None) => {}
                 Msg::Pruned(gone) => {
                     if !gone.is_empty() {
                         self.installed = backend::installed();

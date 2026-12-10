@@ -323,6 +323,7 @@ impl Launcher {
         this.load_profile_heads();
         this.load_auth_statuses(true);
         this.fetch_startup_releases();
+        this.sync_fork_build();
         this.mods_auto_update();
         this.fetch_links();
         this.watch_shop(cx);
@@ -635,6 +636,15 @@ impl Launcher {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(Msg::Links(backend::links()));
+        });
+    }
+
+    pub(crate) fn sync_fork_build(&self) {
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::ForkBuildSynced(
+                horizon_launcher::build_import::sync_fork_release(),
+            ));
         });
     }
 }

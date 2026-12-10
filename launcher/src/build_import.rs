@@ -23,6 +23,94 @@ const PREFIX: &str = "imported-";
 const RECORD: &str = "imported.json";
 /// The most a program may take: a game build is ~100 MB.
 const MAX_PROGRAM: u64 = 1 << 30;
+const FORK_RELEASE_DOWNLOAD: &str = "https://github.com/Xin00n/horizon/releases/latest/download";
+
+fn fork_client_asset() -> Option<&'static str> {
+    if cfg!(windows) {
+        Some("horizon-client-windows.exe")
+    } else if cfg!(all(unix, not(target_os = "macos"))) {
+        Some("horizon-client-linux")
+    } else {
+        None
+    }
+}
+
+fn parse_sha256sum<'a>(sums: &'a str, asset: &str) -> Option<&'a str> {
+    sums.lines().find_map(|line| {
+        let (hash, rest) = line.trim().split_once(char::is_whitespace)?;
+        let name = rest.trim_start().strip_prefix('*').unwrap_or(rest.trim_start());
+        (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) && name == asset)
+            .then_some(hash)
+    })
+}
+
+fn installed_for_sha(versions: &Path, sha256: &str) -> Option<String> {
+    let short = sha256.get(..7)?;
+    fs::read_dir(versions)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .find_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            (is_imported(&name)
+                && name.ends_with(&format!("-{short}"))
+                && e.path().join(".installed").exists())
+            .then_some(name)
+        })
+}
+
+/// Downloads and imports the latest fork `horizon-client` release binary when an eligible base is
+/// already installed and that build is not imported yet. Returns `None` when skipped, offline, or
+/// already installed.
+pub fn sync_fork_release() -> Option<Result<String, String>> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    if cfg!(test) || std::env::var_os("HORIZON_LAUNCHER_NO_SELF_UPDATE").is_some() {
+        return None;
+    }
+    let asset = fork_client_asset()?;
+    let installed = backend::installed();
+    native_mods::newest_installed(&installed)?;
+    static SYNCING: AtomicBool = AtomicBool::new(false);
+    if SYNCING.swap(true, Ordering::AcqRel) {
+        return None;
+    }
+    struct Reset<'a>(&'a AtomicBool);
+    impl Drop for Reset<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Release);
+        }
+    }
+    let _reset = Reset(&SYNCING);
+    let sums_url = format!("{FORK_RELEASE_DOWNLOAD}/SHA256SUMS");
+    let sums = backend::get_unless_missing(&sums_url)
+        .ok()??
+        .into_string()
+        .ok()?;
+    let expected = parse_sha256sum(&sums, asset)?;
+    if installed_for_sha(&backend::versions_dir(), expected).is_some() {
+        return None;
+    }
+    let bin_url = format!("{FORK_RELEASE_DOWNLOAD}/{asset}");
+    let resp = backend::get_unless_missing(&bin_url).ok()??;
+    let program = match read_at_most(resp.into_reader(), asset) {
+        Ok(bytes) => bytes,
+        Err(e) => return Some(Err(e)),
+    };
+    let actual: String = Sha256::digest(&program)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Some(Err(format!("{asset}: checksum mismatch")));
+    }
+    let tmp = std::env::temp_dir().join(format!("horizon-fork-{}-{asset}", std::process::id()));
+    if let Err(e) = fs::write(&tmp, &program) {
+        return Some(Err(e.to_string()));
+    }
+    let res = import(&tmp, None);
+    let _ = fs::remove_file(&tmp);
+    Some(res)
+}
 
 /// Whether an installed version is an imported build.
 pub fn is_imported(version: &str) -> bool {
@@ -639,5 +727,27 @@ mod tests {
         ] {
             assert!(asked(b).is_err(), "{b}");
         }
+    }
+
+    #[test]
+    fn fork_sha256sum_reads_asset_hash() {
+        let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let sums = format!(
+            "{hash}  horizon-client-windows.exe\n\
+             fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210 *horizon-client-linux\n"
+        );
+        assert_eq!(
+            parse_sha256sum(&sums, "horizon-client-windows.exe"),
+            Some(hash)
+        );
+        assert_eq!(
+            parse_sha256sum(&sums, "horizon-client-linux"),
+            Some("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210")
+        );
+        assert_eq!(parse_sha256sum(&sums, "missing.exe"), None);
+        assert_eq!(
+            parse_sha256sum("short  horizon-client-windows.exe\n", "horizon-client-windows.exe"),
+            None
+        );
     }
 }
