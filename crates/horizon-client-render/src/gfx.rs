@@ -4581,6 +4581,7 @@ impl Renderer {
             world_primitives::DEFAULT_CAPACITY,
         );
         let views = world_views::Kept::new(flipped, translucent_flipped, entity_pipeline_with);
+        let user_present_mode = config.present_mode;
         Ok(Self {
             msaa,
             display: None,
@@ -4889,7 +4890,7 @@ impl Renderer {
             fullbright: false,
             animated_textures: true,
             present_modes,
-            user_present_mode: config.present_mode,
+            user_present_mode,
             capture_copies: std::env::var_os("HORIZON_RENDER_CAPTURE")
                 .is_some()
                 .then(capture::Copies::default),
