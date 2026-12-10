@@ -47,21 +47,6 @@ fn parse_sha256sum<'a>(sums: &'a str, asset: &str) -> Option<&'a str> {
     })
 }
 
-fn installed_for_sha(versions: &Path, sha256: &str) -> Option<String> {
-    let short = sha256.get(..7)?;
-    fs::read_dir(versions)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .find_map(|e| {
-            let name = e.file_name().into_string().ok()?;
-            (is_imported(&name)
-                && name.ends_with(&format!("-{short}"))
-                && e.path().join(".installed").exists())
-            .then_some(name)
-        })
-}
-
 /// Downloads and imports the latest fork `horizon-client` release binary when an eligible base is
 /// already installed and that build is not imported yet. Returns `None` when skipped, offline, or
 /// already installed.
@@ -90,7 +75,11 @@ pub fn sync_fork_release() -> Option<Result<String, String>> {
         .into_string()
         .ok()?;
     let expected = parse_sha256sum(&sums, asset)?;
-    if installed_for_sha(&backend::versions_dir(), expected).is_some() {
+    let short = expected.get(..7)?;
+    if installed
+        .iter()
+        .any(|name| is_imported(name) && name.ends_with(&format!("-{short}")))
+    {
         return None;
     }
     let bin_url = format!("{FORK_RELEASE_DOWNLOAD}/{asset}");
