@@ -756,11 +756,24 @@ impl Presenter {
                             *shown = Instant::now();
                             return;
                         }
-                        // ponytail: sleep pacing; a spin for the last half millisecond
-                        // if it shows uneven on some systems.
                         let due = *shown + pair.interval / 2;
-                        if let Some(wait) = due.checked_duration_since(Instant::now()) {
-                            thread::sleep(wait);
+                        // Windows' default timer tick is 15.6 ms: sleeping for short waits
+                        // stalls multi-frame pacing by ~15 ms per made frame. Only sleep past a
+                        // full tick, then spin so the next real frame wakes presentation at once.
+                        #[cfg(windows)]
+                        let sleep_margin = Duration::from_millis(16);
+                        #[cfg(not(windows))]
+                        let sleep_margin = Duration::from_millis(2);
+                        if let Some(wait) = due.checked_duration_since(Instant::now())
+                            && let Some(coarse) = wait.checked_sub(sleep_margin)
+                        {
+                            thread::sleep(coarse);
+                        }
+                        while Instant::now() < due {
+                            if queued_here.load(Ordering::Acquire) > 0 {
+                                break;
+                            }
+                            std::hint::spin_loop();
                         }
                         *shown = Instant::now();
                     };

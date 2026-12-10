@@ -5215,6 +5215,8 @@ impl Renderer {
                 wgpu::PresentMode::Mailbox
             } else if self.present_modes.contains(&wgpu::PresentMode::Immediate) {
                 wgpu::PresentMode::Immediate
+            } else if self.present_modes.contains(&wgpu::PresentMode::FifoRelaxed) {
+                wgpu::PresentMode::FifoRelaxed
             } else {
                 self.user_present_mode
             }
