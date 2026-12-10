@@ -2051,6 +2051,7 @@ pub struct Renderer {
     /// Advance animated block textures (Horizon setting; vanilla always does).
     pub animated_textures: bool,
     present_modes: Vec<wgpu::PresentMode>,
+    user_present_mode: wgpu::PresentMode,
     /// CPU copies of the section and far tile meshes uploaded while `render-capture` is on
     /// (`keep_capture_copies`, or `HORIZON_RENDER_CAPTURE` at creation); `None` otherwise.
     capture_copies: Option<capture::Copies>,
@@ -4888,6 +4889,7 @@ impl Renderer {
             fullbright: false,
             animated_textures: true,
             present_modes,
+            user_present_mode: config.present_mode,
             capture_copies: std::env::var_os("HORIZON_RENDER_CAPTURE")
                 .is_some()
                 .then(capture::Copies::default),
@@ -5202,6 +5204,21 @@ impl Renderer {
             Some(PresentMode::Mailbox) => wgpu::PresentMode::Mailbox,
             Some(PresentMode::Immediate) => wgpu::PresentMode::Immediate,
             _ => wgpu::PresentMode::Fifo,
+        };
+        self.user_present_mode = mode;
+        self.apply_present_mode();
+    }
+    fn apply_present_mode(&mut self) {
+        let mode = if self.frame_gen.on {
+            if self.present_modes.contains(&wgpu::PresentMode::Mailbox) {
+                wgpu::PresentMode::Mailbox
+            } else if self.present_modes.contains(&wgpu::PresentMode::Immediate) {
+                wgpu::PresentMode::Immediate
+            } else {
+                self.user_present_mode
+            }
+        } else {
+            self.user_present_mode
         };
         if self.config.present_mode != mode && self.surface.is_some() {
             self.config.present_mode = mode;
@@ -6622,6 +6639,7 @@ impl Renderer {
         }
         self.frame_gen.on = made_per_real > 0;
         self.frame_gen.made_per_real = made_per_real.max(1);
+        self.apply_present_mode();
     }
     /// `upscale`: output pixels per rendered pixel, for TAA to rebuild (1: native).
     /// `sharpness`: how much TAA's upscaled picture is sharpened, 0..=1.

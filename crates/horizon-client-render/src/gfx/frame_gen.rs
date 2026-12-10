@@ -22,7 +22,7 @@ use glam::{DMat4, DVec3, Mat4};
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
@@ -490,7 +490,7 @@ impl FrameGen {
         let now = Instant::now();
         if let Some(last) = self.last {
             // A real frame's time, smoothed: each made frame shows for a share of it.
-            let dt = (now - last).min(Duration::from_millis(250));
+            let dt = (now - last).min(Duration::from_millis(100));
             self.interval = self.interval.mul_f32(0.9) + dt.mul_f32(0.1);
         }
         self.last = Some(now);
@@ -502,9 +502,13 @@ impl FrameGen {
         }
         // 4x's in-between frames show a `1 / (1 + made)` of the real frame's time each.
         let interval = self.interval / (1 + self.made_per_real);
-        let Some(send) = self.presenter.as_ref().and_then(|p| p.send.as_ref()) else {
+        let Some(presenter) = self.presenter.as_ref() else {
             return;
         };
+        let Some(send) = presenter.send.as_ref() else {
+            return;
+        };
+        let queued = presenter.queued.clone();
         let pair = if generated_only() {
             Pair {
                 first: None,
@@ -530,7 +534,10 @@ impl FrameGen {
                 interval: self.interval,
             }
         };
-        let _ = send.send(pair);
+        queued.fetch_add(1, Ordering::Release);
+        if send.send(pair).is_err() {
+            queued.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 }
 
@@ -676,6 +683,8 @@ struct Presenter {
     failed: Arc<AtomicBool>,
     /// A frame was presented.
     shown: Arc<AtomicBool>,
+    /// Pairs waiting in the channel: skip pacing sleep when the next real frame is ready.
+    queued: Arc<AtomicUsize>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -700,6 +709,8 @@ impl Presenter {
         let failed_here = failed.clone();
         let shown = Arc::new(AtomicBool::new(false));
         let shown_here = shown.clone();
+        let queued = Arc::new(AtomicUsize::new(0));
+        let queued_here = queued.clone();
         let thread = thread::Builder::new()
             .name("Frame generation present".into())
             .spawn(move || {
@@ -738,8 +749,13 @@ impl Presenter {
                     shown_here.store(true, Ordering::Relaxed);
                 };
                 while let Ok(pair) = receive.recv() {
+                    queued_here.fetch_sub(1, Ordering::AcqRel);
                     let mut shown = Instant::now();
                     let pace = |shown: &mut Instant| {
+                        if queued_here.load(Ordering::Acquire) > 0 {
+                            *shown = Instant::now();
+                            return;
+                        }
                         // ponytail: sleep pacing; a spin for the last half millisecond
                         // if it shows uneven on some systems.
                         let due = *shown + pair.interval / 2;
@@ -773,6 +789,7 @@ impl Presenter {
             free,
             failed,
             shown,
+            queued,
             thread: Some(thread),
         }
     }
