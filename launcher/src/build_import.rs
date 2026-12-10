@@ -38,7 +38,10 @@ fn fork_client_asset() -> Option<&'static str> {
 fn parse_sha256sum<'a>(sums: &'a str, asset: &str) -> Option<&'a str> {
     sums.lines().find_map(|line| {
         let (hash, rest) = line.trim().split_once(char::is_whitespace)?;
-        let name = rest.trim_start().strip_prefix('*').unwrap_or(rest.trim_start());
+        let name = rest
+            .trim_start()
+            .strip_prefix('*')
+            .unwrap_or(rest.trim_start());
         (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) && name == asset)
             .then_some(hash)
     })
@@ -746,7 +749,10 @@ mod tests {
         );
         assert_eq!(parse_sha256sum(&sums, "missing.exe"), None);
         assert_eq!(
-            parse_sha256sum("short  horizon-client-windows.exe\n", "horizon-client-windows.exe"),
+            parse_sha256sum(
+                "short  horizon-client-windows.exe\n",
+                "horizon-client-windows.exe"
+            ),
             None
         );
     }
