@@ -49,14 +49,17 @@ jobs:
       - name: ALSA and udev headers
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: fork-game-build-${{ matrix.os }}
       - name: Build the client and the CLI
-        run: cargo build --release --locked -p horizon-game --bin horizon-client -p horizon-client-lib --bin horizon-ctl
+        run: cargo build --profile fast --locked -p horizon-game --bin horizon-client -p horizon-client-lib --bin horizon-ctl
       - name: Stage
         run: |
           mkdir -p dist
           suffix=$([ "$RUNNER_OS" = Windows ] && echo .exe || echo '')
-          cp "target/release/horizon-client$suffix" "dist/horizon-client-${{ matrix.name }}$suffix"
-          cp "target/release/horizon-ctl$suffix" "dist/horizon-ctl-${{ matrix.name }}$suffix"
+          cp "target/fast/horizon-client$suffix" "dist/horizon-client-${{ matrix.name }}$suffix"
+          cp "target/fast/horizon-ctl$suffix" "dist/horizon-ctl-${{ matrix.name }}$suffix"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: game-${{ matrix.name }}
